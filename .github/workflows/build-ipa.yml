@@ -1,0 +1,45 @@
+name: Build IPA non signé (L2J Academy)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build-ipa:
+    name: IPA non signé
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restaurer icône et splash
+        run: |
+          base64 -D -i assets-b64/AppIcon-512@2x.png.b64 -o ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          for f in splash-2732x2732.png splash-2732x2732-1.png splash-2732x2732-2.png; do base64 -D -i assets-b64/splash-2732x2732.png.b64 -o "ios/App/App/Assets.xcassets/Splash.imageset/$f"; done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Xcode récent
+        run: |
+          XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: Build sans signature
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Emballer IPA
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -q L2J-Academy-unsigned.ipa Payload
+          ls -lh L2J-Academy-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: L2J-Academy-unsigned-ipa
+          path: L2J-Academy-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error
